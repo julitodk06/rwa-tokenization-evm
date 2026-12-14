@@ -1,30 +1,30 @@
-# RWA Trust Tokenization (EVM Reference Architecture)
+# RWA Tokenization Platform (EVM Reference Architecture)
 
 [![Foundry CI](https://img.shields.io/badge/Foundry-Solidity%200.8.28-blue)](./foundry.toml)
 [![OpenZeppelin](https://img.shields.io/badge/OpenZeppelin-Contracts%20v5.7.0-4E5EE4)](./lib/openzeppelin-contracts)
 [![License: MIT](https://img.shields.io/badge/License-MIT-green.svg)](./LICENSE)
 
-Production-grade EVM smart contract reference architecture for **Real-World Asset (RWA) tokenization structured through isolated fiduciary trusts (*fideicomisos*)**, featuring on-chain regulatory compliance inspired by **ERC-3643 (T-REX)**, role-segregated governance, and Foundry unit + fuzz verification.
+Production-grade EVM smart contract reference architecture for **Real-World Asset (RWA) tokenization structured through isolated legal vehicles (SPVs / *fideicomisos*)**, featuring on-chain regulatory compliance inspired by **ERC-3643 (T-REX)**, role-segregated governance, and Foundry unit + fuzz verification.
 
 ---
 
 ## 1. Engineering Reference Scope & Confidentiality (NDA)
 
-This repository is a clean, self-contained **engineering reference architecture** implemented with **Solidity `0.8.28`**, **OpenZeppelin Contracts `v5.7.0`**, and **Foundry** (`deny = "warnings"`). It demonstrates institutional protocol design, on-chain compliance gating, multi-trust isolation, and automated fuzz verification for public technical review.
+This repository is a clean, self-contained **engineering reference architecture** implemented with **Solidity `0.8.28`**, **OpenZeppelin Contracts `v5.7.0`**, and **Foundry** (`deny = "warnings"`). It demonstrates institutional protocol design, on-chain compliance gating, multi-offering isolation, and automated fuzz verification for public technical review.
 
 > **Confidentiality Notice:** Production smart contracts, bespoke regulatory integrations, and live client deployments are maintained exclusively in **private repositories under Non-Disclosure Agreements (NDA)**. No proprietary client code, operational credentials, or confidential business logic is included in this repository.
 
 ---
 
-## 2. Architectural Rationale: Multi-Trust Isolation + Shared Identity
+## 2. Architectural Rationale: Multi-Vehicle Isolation + Shared Identity
 
-Tokenizing real estate and institutional real-world assets under fiduciary structures (*fideicomisos financieros / inmobiliarios*) requires solving two conflicting engineering constraints simultaneously:
+Tokenizing real estate and institutional real-world assets under ring-fenced legal vehicles (SPVs / *fideicomisos financieros e inmobiliarios*) requires solving two conflicting engineering constraints simultaneously:
 
 1. **Strict Patrimonial Isolation per Offering (Why a Factory Pattern?):**
-   Each real estate development or credit vehicle is a legally ring-fenced trust with its own net asset cap (`MAX_SUPPLY`), legal trust deed (`trustDocumentURI`), investor accreditation threshold (`MIN_ACCREDITATION`), jurisdiction restrictions, and emergency pause boundary. Deploying an isolated `TrustEquityToken` per trust via `TrustFactory` guarantees that a compliance freeze, regulatory pause, or liquidation in *Trust A* never contaminates *Trust B*, while emitting standardized `TrustDeployed` events for off-chain backend indexers (NestJS / The Graph / PostgreSQL).
+   Each real estate development or credit vehicle is a legally ring-fenced offering with its own net asset cap (`MAX_SUPPLY`), legal offering deed (`offeringDocumentURI`), investor accreditation threshold (`MIN_ACCREDITATION`), jurisdiction restrictions, and emergency pause boundary. Deploying an isolated `RWASecurityToken` per offering via `RWATokenFactory` guarantees that a compliance freeze, regulatory pause, or liquidation in *Offering A* never contaminates *Offering B*, while emitting standardized `OfferingDeployed` events for off-chain backend indexers (NestJS / The Graph / PostgreSQL).
 
 2. **Unified On-Chain Regulatory Compliance (ERC-3643 Principles):**
-   Instead of duplicating KYC lists across dozens of trust contracts, every `TrustEquityToken` delegates identity verification to a canonical `TrustRegistry`. Onboarding or revoking an investor once immediately propagates compliance status across all trusts. **Zero PII is stored on-chain**—only compliance flags, ISO-3166-1 numeric jurisdiction codes, accreditation tiers, KYC expiration timestamps, and an off-chain dossier commitment hash (`bytes32 identityHash`).
+   Instead of duplicating KYC lists across dozens of security token contracts, every `RWASecurityToken` delegates identity verification to a canonical `IdentityRegistry`. Onboarding or revoking an investor once immediately propagates compliance status across all offerings. **Zero PII is stored on-chain**—only compliance flags, ISO-3166-1 numeric jurisdiction codes, accreditation tiers, KYC expiration timestamps, and an off-chain dossier commitment hash (`bytes32 identityHash`).
 
 ---
 
@@ -32,7 +32,7 @@ Tokenizing real estate and institutional real-world assets under fiduciary struc
 
 ```text
                        +------------------------------+
-                       |        TrustRegistry         |
+                       |       IdentityRegistry       |
                        |   (On-Chain KYC Whitelist)   |
                        | - ISO-3166 Jurisdiction      |
                        | - Accreditation Tiers        |
@@ -44,10 +44,10 @@ Tokenizing real estate and institutional real-world assets under fiduciary struc
        +------------------------------+------------------------------+
        |                                                             |
 +------+-----------------------+       +-----------------------------+------+
-|         TrustFactory         |       |       TrustEquityToken (1..N)      |
+|       RWATokenFactory        |       |      RWASecurityToken (1..N)       |
 | - DEPLOYER_ROLE              |------>|   Isolated ERC-20 / ERC-3643-like  |
-| - Prevents duplicate trustId |deploy | - Immutable TRUST_ID & MAX_SUPPLY  |
-| - Emits TrustDeployed events |       | - Enforces compliance in _update() |
+| - Prevents duplicate assetId |deploy | - Immutable ASSET_ID & MAX_SUPPLY  |
+| - Emits OfferingDeployed     |       | - Enforces compliance in _update() |
 +------------------------------+       | - Account freeze & jurisdiction ban|
                                        | - Emergency Pausable circuit break |
                                        +------------------------------------+
@@ -57,10 +57,10 @@ Tokenizing real estate and institutional real-world assets under fiduciary struc
 
 | Contract | Responsibility | Key Controls & Audit Events |
 | :--- | :--- | :--- |
-| [`src/interfaces/ITrustRegistry.sol`](src/interfaces/ITrustRegistry.sol) | Canonical interface, `AccreditationLevel` enum, `InvestorIdentity` struct, custom errors, and events. | Decouples trust tokens from registry implementation upgrades. |
-| [`src/TrustRegistry.sol`](src/TrustRegistry.sol) | Institutional KYC/AML whitelist with single & batch onboarding, KYC renewal, and immediate revocation. | `DEFAULT_ADMIN_ROLE`, `REGISTRAR_ROLE`; emits `InvestorRegistered`, `InvestorKycRenewed`, and `InvestorRevoked` with actor attribution. |
-| [`src/TrustEquityToken.sol`](src/TrustEquityToken.sol) | Permissioned security token representing fractional participation certificates in a single trust. | `DEFAULT_ADMIN_ROLE`, `ISSUER_ROLE`, `COMPLIANCE_ROLE`, `PAUSER_ROLE`; emits `TokensIssued`, `TokensRedeemed`, `AccountFreezeUpdated`, `JurisdictionRestrictionUpdated`, `ForcedTransferExecuted`, `IdentityRegistryUpdated`, `TrustDocumentURIUpdated`, `Paused`/`Unpaused`. |
-| [`src/TrustFactory.sol`](src/TrustFactory.sol) | Factory deploying isolated `TrustEquityToken` instances per trust with duplicate-ID protection, `ReentrancyGuard`, and enumeration. | `DEFAULT_ADMIN_ROLE`, `DEPLOYER_ROLE`; emits indexed `TrustDeployed` and `DefaultRegistryUpdated` events for backend indexers. |
+| [`src/interfaces/IIdentityRegistry.sol`](src/interfaces/IIdentityRegistry.sol) | Canonical interface, `AccreditationLevel` enum, `InvestorIdentity` struct, custom errors, and events. | Decouples security tokens from registry implementation upgrades. |
+| [`src/IdentityRegistry.sol`](src/IdentityRegistry.sol) | Institutional KYC/AML whitelist with single & batch onboarding, KYC renewal, and immediate revocation. | `DEFAULT_ADMIN_ROLE`, `REGISTRAR_ROLE`; emits `InvestorRegistered`, `InvestorKycRenewed`, and `InvestorRevoked` with actor attribution. |
+| [`src/RWASecurityToken.sol`](src/RWASecurityToken.sol) | Permissioned security token representing fractional participation certificates in a single RWA offering. | `DEFAULT_ADMIN_ROLE`, `ISSUER_ROLE`, `COMPLIANCE_ROLE`, `PAUSER_ROLE`; emits `TokensIssued`, `TokensRedeemed`, `AccountFreezeUpdated`, `JurisdictionRestrictionUpdated`, `ForcedTransferExecuted`, `IdentityRegistryUpdated`, `OfferingDocumentURIUpdated`, `Paused`/`Unpaused`. |
+| [`src/RWATokenFactory.sol`](src/RWATokenFactory.sol) | Factory deploying isolated `RWASecurityToken` instances per offering with duplicate-ID protection, `ReentrancyGuard`, and enumeration. | `DEFAULT_ADMIN_ROLE`, `DEPLOYER_ROLE`; emits indexed `OfferingDeployed` and `DefaultRegistryUpdated` events for backend indexers. |
 
 ---
 
@@ -70,22 +70,22 @@ Tokenizing real estate and institutional real-world assets under fiduciary struc
 [1. Alta KYC / Investor Onboarding]
    Off-chain KYC/AML provider verifies investor dossier (no PII on-chain)
         │
-        ▼ (REGISTRAR_ROLE -> TrustRegistry.registerInvestor / batchRegisterInvestors)
+        ▼ (REGISTRAR_ROLE -> IdentityRegistry.registerInvestor / batchRegisterInvestors)
    Investor stored with { jurisdiction, accreditation, expiresAt, identityHash }
         │
         ▼
-[2. Emisión por Fideicomiso / Trust Deployment & Primary Issuance]
-   DEPLOYER_ROLE -> TrustFactory.createTrust(...)
-        │  └── Deploys isolated TrustEquityToken with immutable TRUST_ID & MAX_SUPPLY
-        │  └── Emits TrustDeployed(trustId, tokenAddress, admin, ...) for backend indexer
+[2. Emisión por Vehículo / Offering Deployment & Primary Issuance]
+   DEPLOYER_ROLE -> RWATokenFactory.createOffering(...)
+        │  └── Deploys isolated RWASecurityToken with immutable ASSET_ID & MAX_SUPPLY
+        │  └── Emits OfferingDeployed(assetId, tokenAddress, admin, ...) for backend indexer
         ▼
-   ISSUER_ROLE -> TrustEquityToken.mint(investor, amount)
+   ISSUER_ROLE -> RWASecurityToken.mint(investor, amount)
         │  └── _update() enforces: !paused, totalSupply + amount <= MAX_SUPPLY,
         │      recipient !frozen, active unexpired KYC, tier >= MIN_ACCREDITATION,
         │      and jurisdiction not blocked
         ▼
 [3. Transferencia Secundaria Validada / Compliant Secondary Transfer]
-   Investor A -> TrustEquityToken.transfer(Investor B, amount)
+   Investor A -> RWASecurityToken.transfer(Investor B, amount)
         │  └── _update() validates BOTH sender and recipient:
         │      !paused, !frozen, active unexpired KYC, accreditation & jurisdiction
         │  └── Compliance exception path:
@@ -93,10 +93,10 @@ Tokenizing real estate and institutional real-world assets under fiduciary struc
         │      (forcedTransfer allows court-ordered recovery from frozen/expired sender,
         │       while STILL strictly enforcing full KYC + non-frozen checks on recipient)
         ▼
-[4. Rescate / Liquidación / Redemption & Trust Maturity]
-   Off-chain trustee reconciles fiat/escrow payout to beneficiary
+[4. Rescate / Liquidación / Redemption & Maturity]
+   Off-chain administrator reconciles fiat/escrow payout to beneficiary
         │
-        ▼ (ISSUER_ROLE -> TrustEquityToken.burn(investor, amount))
+        ▼ (ISSUER_ROLE -> RWASecurityToken.burn(investor, amount))
    _update() enforces !paused and !frozen(investor) (separation of duties with Compliance),
    while permitting orderly liquidation even if an investor's KYC lapsed before maturity.
    Emits TokensRedeemed(investor, amount, issuer).
@@ -108,36 +108,36 @@ Tokenizing real estate and institutional real-world assets under fiduciary struc
 
 ### Multisig + Timelock Custody for `DEFAULT_ADMIN_ROLE`
 
-In production environments, **`DEFAULT_ADMIN_ROLE` MUST NEVER be assigned to a single EOA**. It should be controlled by a **hardware-backed multisig (e.g., Safe) paired with an OpenZeppelin `TimelockController`** so that sensitive governance actions—granting/revoking operational roles, migrating `identityRegistry`, or updating `trustDocumentURI`—require multi-party approval and a transparent on-chain execution delay observable by investors and auditors.
+In production environments, **`DEFAULT_ADMIN_ROLE` MUST NEVER be assigned to a single EOA**. It should be controlled by a **hardware-backed multisig (e.g., Safe) paired with an OpenZeppelin `TimelockController`** so that sensitive governance actions—granting/revoking operational roles, migrating `identityRegistry`, or updating `offeringDocumentURI`—require multi-party approval and a transparent on-chain execution delay observable by investors and auditors.
 
 ### Separation of Duties (`AccessControl`)
 
 | Role | Contract(s) | Scope of Authority | Intentional Boundary |
 | :--- | :--- | :--- | :--- |
-| **`DEFAULT_ADMIN_ROLE`** | All contracts | Role administration, `setIdentityRegistry`, `setTrustDocumentURI`. | Cannot directly mint, burn, freeze, pause, or force-transfer without explicit role assignment. |
-| **`ISSUER_ROLE`** | `TrustEquityToken` | Primary issuance (`mint` up to immutable `MAX_SUPPLY`) and trustee redemption/liquidation (`burn`). | Cannot bypass KYC, accreditation, freeze lists, jurisdiction bans, or `MAX_SUPPLY`. Cannot burn tokens from a frozen account. |
-| **`COMPLIANCE_ROLE`** | `TrustEquityToken` | `freezeAccount`, `unfreezeAccount`, `setJurisdictionBlocked`, and court/recovery `forcedTransfer`. | Cannot mint or burn supply; even `forcedTransfer` strictly enforces full KYC, accreditation, allowed jurisdiction, and non-frozen status on the recipient. |
-| **`PAUSER_ROLE`** | `TrustEquityToken` | Emergency circuit breaker (`pause` / `unpause`) halting all token movements. | Cannot alter balances, compliance registries, or roles. Designed for rapid incident response (e.g., security guardian multisig). |
-| **`REGISTRAR_ROLE`** | `TrustRegistry` | `registerInvestor`, `batchRegisterInvestors`, `renewKyc`, `revokeInvestor`. | Cannot move funds or alter trust supply caps; strictly manages compliance attestations. |
-| **`DEPLOYER_ROLE`** | `TrustFactory` | `createTrust` for newly structured legal trusts. | Cannot modify already-deployed trust tokens or mutate their governance roles. |
+| **`DEFAULT_ADMIN_ROLE`** | All contracts | Role administration, `setIdentityRegistry`, `setOfferingDocumentURI`. | Cannot directly mint, burn, freeze, pause, or force-transfer without explicit role assignment. |
+| **`ISSUER_ROLE`** | `RWASecurityToken` | Primary issuance (`mint` up to immutable `MAX_SUPPLY`) and redemption/liquidation (`burn`). | Cannot bypass KYC, accreditation, freeze lists, jurisdiction bans, or `MAX_SUPPLY`. Cannot burn tokens from a frozen account. |
+| **`COMPLIANCE_ROLE`** | `RWASecurityToken` | `freezeAccount`, `unfreezeAccount`, `setJurisdictionBlocked`, and court/recovery `forcedTransfer`. | Cannot mint or burn supply; even `forcedTransfer` strictly enforces full KYC, accreditation, allowed jurisdiction, and non-frozen status on the recipient. |
+| **`PAUSER_ROLE`** | `RWASecurityToken` | Emergency circuit breaker (`pause` / `unpause`) halting all token movements. | Cannot alter balances, compliance registries, or roles. Designed for rapid incident response (e.g., security guardian multisig). |
+| **`REGISTRAR_ROLE`** | `IdentityRegistry` | `registerInvestor`, `batchRegisterInvestors`, `renewKyc`, `revokeInvestor`. | Cannot move funds or alter offering supply caps; strictly manages compliance attestations. |
+| **`DEPLOYER_ROLE`** | `RWATokenFactory` | `createOffering` for newly structured RWA vehicles. | Cannot modify already-deployed security tokens or mutate their governance roles. |
 
 ### Operational Impact of Critical Configuration Changes
 
-1. **Updating `TrustRegistry` (`setIdentityRegistry`):**
-   - **On `TrustFactory`:** Changes only the default registry injected into **future** trust deployments and emits `DefaultRegistryUpdated(previousRegistry, newRegistry, updatedBy)`. Existing `TrustEquityToken` instances remain untouched, preserving per-trust governance autonomy.
-   - **On `TrustEquityToken`:** **Immediately redirects** all KYC, expiration, accreditation, and jurisdiction lookups for that trust to the new registry contract and emits `IdentityRegistryUpdated(previousRegistry, newRegistry, updatedBy)`. **Operational prerequisite:** active investor identities MUST be migrated and verified on the replacement `TrustRegistry` *prior* to executing the switch (ideally behind a Timelock) to prevent temporary denial of legitimate secondary transfers. Both contracts reject zero addresses, EOAs (non-contract addresses), and redundant no-op updates (`RegistryUnchanged`).
+1. **Updating `IdentityRegistry` (`setIdentityRegistry`):**
+   - **On `RWATokenFactory`:** Changes only the default registry injected into **future** offering deployments and emits `DefaultRegistryUpdated(previousRegistry, newRegistry, updatedBy)`. Existing `RWASecurityToken` instances remain untouched, preserving per-offering governance autonomy.
+   - **On `RWASecurityToken`:** **Immediately redirects** all KYC, expiration, accreditation, and jurisdiction lookups for that offering to the new registry contract and emits `IdentityRegistryUpdated(previousRegistry, newRegistry, updatedBy)`. **Operational prerequisite:** active investor identities MUST be migrated and verified on the replacement `IdentityRegistry` *prior* to executing the switch (ideally behind a Timelock) to prevent temporary denial of legitimate secondary transfers. Both contracts reject zero addresses, EOAs (non-contract addresses), and redundant no-op updates (`RegistryUnchanged`).
 
 2. **Updating Jurisdiction Restrictions (`setJurisdictionBlocked`):**
    - Executed by `COMPLIANCE_ROLE` using non-zero ISO-3166-1 numeric codes; emits `JurisdictionRestrictionUpdated(jurisdiction, blocked, complianceOfficer)` and reverts on invalid (`0`) or redundant no-op updates (`JurisdictionStateUnchanged`).
    - **Immediate effect:** Blocks all primary mints (`mint`), secondary transfers (`transfer`/`transferFrom`), and incoming `forcedTransfer` receipts involving accounts registered under that jurisdiction.
-   - **Non-confiscatory behavior:** Existing balances are **never destroyed automatically**. Holders retain on-chain balance visibility while regulated exit remains possible via trustee redemption (`ISSUER_ROLE` `burn`, if not frozen) or compliance-ordered `forcedTransfer` to a verified investor in an allowed jurisdiction.
+   - **Non-confiscatory behavior:** Existing balances are **never destroyed automatically**. Holders retain on-chain balance visibility while regulated exit remains possible via issuer redemption (`ISSUER_ROLE` `burn`, if not frozen) or compliance-ordered `forcedTransfer` to a verified investor in an allowed jurisdiction.
 
 ### Security Invariants & Code Standards
 
 - **Supply Cap Invariant:** `totalSupply() <= MAX_SUPPLY` is enforced unconditionally in `_update()` with overflow-safe arithmetic (`value > MAX_SUPPLY - currentSupply`), verified via Foundry fuzz testing.
 - **Unverified Recipient Exclusion Invariant:** No address lacking active, unexpired KYC, sufficient accreditation, and an allowed jurisdiction can **ever** receive tokens via `mint`, `transfer`, `transferFrom`, or `forcedTransfer`.
 - **Freeze Immutability Invariant:** A frozen account cannot mint, send, receive, or redeem tokens until explicitly unfrozen by `COMPLIANCE_ROLE` (or moved via logged `forcedTransfer` to a verified recipient).
-- **Zero-Warning Build & CEI:** Configured with `deny = "warnings"` on Solidity `0.8.28`, full NatSpec comments, custom errors, `ReentrancyGuard` on `TrustFactory.createTrust`, and strict Checks-Effects-Interactions ordering.
+- **Zero-Warning Build & CEI:** Configured with `deny = "warnings"` on Solidity `0.8.28`, full NatSpec comments, custom errors, `ReentrancyGuard` on `RWATokenFactory.createOffering`, and strict Checks-Effects-Interactions ordering.
 
 ---
 
@@ -151,8 +151,8 @@ In production environments, **`DEFAULT_ADMIN_ROLE` MUST NEVER be assigned to a s
 ### Install Dependencies
 
 ```bash
-git clone --recursive https://github.com/julitodk06/rwa-trust-tokenization-evm.git
-cd rwa-trust-tokenization-evm
+git clone --recursive https://github.com/julitodk06/rwa-tokenization-evm.git
+cd rwa-tokenization-evm
 ```
 
 If cloned without `--recursive`, initialize submodules explicitly:
@@ -185,7 +185,7 @@ FOUNDRY_PROFILE=ci forge test -vvv
 ```bash
 export PROTOCOL_ADMIN=0x...
 export KYC_REGISTRAR=0x...
-export TRUST_DEPLOYER=0x...
+export FACTORY_DEPLOYER=0x...
 
 forge script script/DeployProtocol.s.sol:DeployProtocol \
   --rpc-url "$RPC_URL" \

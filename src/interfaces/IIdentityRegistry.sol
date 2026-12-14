@@ -1,13 +1,13 @@
 // SPDX-License-Identifier: MIT
 pragma solidity ^0.8.24;
 
-/// @title ITrustRegistry
+/// @title IIdentityRegistry
 /// @author Julio Antonio Villalobo
 /// @notice On-chain investor identity, jurisdiction, and accreditation registry interface
-///         for permissioned Real-World Asset (RWA) trust security tokens.
+///         for permissioned Real-World Asset (RWA) security tokens.
 /// @dev Stores only compliance status metadata and an off-chain dossier commitment hash;
 ///      no Personally Identifiable Information (PII) is ever written on-chain.
-interface ITrustRegistry {
+interface IIdentityRegistry {
     /// @notice Investor accreditation tiers aligned with institutional RWA offerings.
     enum AccreditationLevel {
         NONE,

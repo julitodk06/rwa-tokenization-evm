@@ -4,13 +4,13 @@ pragma solidity ^0.8.24;
 import {Test} from "forge-std/Test.sol";
 import {IAccessControl} from "@openzeppelin/contracts/access/IAccessControl.sol";
 import {Pausable} from "@openzeppelin/contracts/utils/Pausable.sol";
-import {TrustRegistry} from "../src/TrustRegistry.sol";
-import {ITrustRegistry} from "../src/interfaces/ITrustRegistry.sol";
-import {TrustEquityToken} from "../src/TrustEquityToken.sol";
+import {IdentityRegistry} from "../src/IdentityRegistry.sol";
+import {IIdentityRegistry} from "../src/interfaces/IIdentityRegistry.sol";
+import {RWASecurityToken} from "../src/RWASecurityToken.sol";
 
-contract TrustEquityTokenTest is Test {
-    TrustRegistry internal registry;
-    TrustEquityToken internal token;
+contract RWASecurityTokenTest is Test {
+    IdentityRegistry internal registry;
+    RWASecurityToken internal token;
 
     address internal admin = makeAddr("admin");
     address internal registrar = makeAddr("registrar");
@@ -28,39 +28,39 @@ contract TrustEquityTokenTest is Test {
     uint16 internal constant RESTRICTED_JURISDICTION = 408;
 
     uint256 internal constant MAX_SUPPLY = 1_000_000 ether;
-    bytes32 internal constant TRUST_ID = keccak256("FIDEICOMISO-TORRE-NORTE-2026");
-    string internal constant TRUST_DOC_URI = "ipfs://bafybeigdyrzt5sfp7udm7hu76uh7y26nf3efuylqabf3oclgtqy55fbzdi";
+    bytes32 internal constant ASSET_ID = keccak256("RWA-TORRE-NORTE-SERIES-A-2026");
+    string internal constant OFFERING_DOC_URI = "ipfs://bafybeigdyrzt5sfp7udm7hu76uh7y26nf3efuylqabf3oclgtqy55fbzdi";
 
     function setUp() public {
         vm.warp(1_750_000_000);
-        registry = new TrustRegistry(admin, registrar);
+        registry = new IdentityRegistry(admin, registrar);
 
-        TrustEquityToken.TrustConfig memory cfg = TrustEquityToken.TrustConfig({
-            name: "Fideicomiso Torre Norte Series A",
-            symbol: "FTN-A",
-            trustId: TRUST_ID,
-            trustDocumentURI: TRUST_DOC_URI,
+        RWASecurityToken.TokenConfig memory cfg = RWASecurityToken.TokenConfig({
+            name: "Torre Norte Real Estate Series A",
+            symbol: "TNR-A",
+            assetId: ASSET_ID,
+            offeringDocumentURI: OFFERING_DOC_URI,
             maxSupply: MAX_SUPPLY,
             identityRegistry: address(registry),
-            minAccreditation: ITrustRegistry.AccreditationLevel.ACCREDITED,
+            minAccreditation: IIdentityRegistry.AccreditationLevel.ACCREDITED,
             admin: admin,
             issuer: issuer,
             compliance: compliance,
             pauser: pauser
         });
 
-        token = new TrustEquityToken(cfg);
+        token = new RWASecurityToken(cfg);
 
         uint64 expiry = uint64(block.timestamp + 365 days);
         vm.startPrank(registrar);
         registry.registerInvestor(
-            alice, AR, ITrustRegistry.AccreditationLevel.ACCREDITED, expiry, keccak256("alice-kyc")
+            alice, AR, IIdentityRegistry.AccreditationLevel.ACCREDITED, expiry, keccak256("alice-kyc")
         );
         registry.registerInvestor(
-            bob, US, ITrustRegistry.AccreditationLevel.INSTITUTIONAL, expiry, keccak256("bob-kyc")
+            bob, US, IIdentityRegistry.AccreditationLevel.INSTITUTIONAL, expiry, keccak256("bob-kyc")
         );
         registry.registerInvestor(
-            retailInvestor, AR, ITrustRegistry.AccreditationLevel.RETAIL, expiry, keccak256("retail-kyc")
+            retailInvestor, AR, IIdentityRegistry.AccreditationLevel.RETAIL, expiry, keccak256("retail-kyc")
         );
         vm.stopPrank();
     }
@@ -69,7 +69,7 @@ contract TrustEquityTokenTest is Test {
         uint256 issueAmount = 250_000 ether;
 
         vm.expectEmit(true, true, false, true);
-        emit TrustEquityToken.TokensIssued(alice, issueAmount, issuer);
+        emit RWASecurityToken.TokensIssued(alice, issueAmount, issuer);
 
         vm.prank(issuer);
         token.mint(alice, issueAmount);
@@ -80,7 +80,7 @@ contract TrustEquityTokenTest is Test {
 
         uint256 redeemAmount = 100_000 ether;
         vm.expectEmit(true, true, false, true);
-        emit TrustEquityToken.TokensRedeemed(alice, redeemAmount, issuer);
+        emit RWASecurityToken.TokensRedeemed(alice, redeemAmount, issuer);
 
         vm.prank(issuer);
         token.burn(alice, redeemAmount);
@@ -96,7 +96,7 @@ contract TrustEquityTokenTest is Test {
 
         vm.prank(issuer);
         vm.expectRevert(
-            abi.encodeWithSelector(TrustEquityToken.CapExceeded.selector, MAX_SUPPLY - 1 ether, 2 ether, MAX_SUPPLY)
+            abi.encodeWithSelector(RWASecurityToken.CapExceeded.selector, MAX_SUPPLY - 1 ether, 2 ether, MAX_SUPPLY)
         );
         token.mint(bob, 2 ether);
     }
@@ -110,16 +110,16 @@ contract TrustEquityTokenTest is Test {
         token.mint(alice, 100 ether);
 
         vm.prank(issuer);
-        vm.expectRevert(abi.encodeWithSelector(TrustEquityToken.InvestorNotVerified.selector, unverified));
+        vm.expectRevert(abi.encodeWithSelector(RWASecurityToken.InvestorNotVerified.selector, unverified));
         token.mint(unverified, 100 ether);
 
         vm.prank(issuer);
         vm.expectRevert(
             abi.encodeWithSelector(
-                TrustEquityToken.InsufficientAccreditation.selector,
+                RWASecurityToken.InsufficientAccreditation.selector,
                 retailInvestor,
-                ITrustRegistry.AccreditationLevel.RETAIL,
-                ITrustRegistry.AccreditationLevel.ACCREDITED
+                IIdentityRegistry.AccreditationLevel.RETAIL,
+                IIdentityRegistry.AccreditationLevel.ACCREDITED
             )
         );
         token.mint(retailInvestor, 100 ether);
@@ -151,7 +151,7 @@ contract TrustEquityTokenTest is Test {
 
         // Unverified recipient blocked
         vm.prank(alice);
-        vm.expectRevert(abi.encodeWithSelector(TrustEquityToken.InvestorNotVerified.selector, unverified));
+        vm.expectRevert(abi.encodeWithSelector(RWASecurityToken.InvestorNotVerified.selector, unverified));
         bool okUnverified = token.transfer(unverified, 1000 ether);
         assertFalse(okUnverified);
 
@@ -160,7 +160,7 @@ contract TrustEquityTokenTest is Test {
         registry.revokeInvestor(alice, "Compliance review");
 
         vm.prank(alice);
-        vm.expectRevert(abi.encodeWithSelector(TrustEquityToken.InvestorNotVerified.selector, alice));
+        vm.expectRevert(abi.encodeWithSelector(RWASecurityToken.InvestorNotVerified.selector, alice));
         bool okRevoked = token.transfer(bob, 1000 ether);
         assertFalse(okRevoked);
     }
@@ -173,11 +173,11 @@ contract TrustEquityTokenTest is Test {
         vm.warp(block.timestamp + 366 days);
 
         vm.prank(alice);
-        vm.expectRevert(abi.encodeWithSelector(TrustEquityToken.InvestorNotVerified.selector, alice));
+        vm.expectRevert(abi.encodeWithSelector(RWASecurityToken.InvestorNotVerified.selector, alice));
         bool okExpired = token.transfer(bob, 1000 ether);
         assertFalse(okExpired);
 
-        // Trustee/issuer can still redeem/liquidate matured trust certificates from non-frozen holder
+        // Issuer can still redeem/liquidate matured certificates from non-frozen holder
         vm.prank(issuer);
         token.burn(alice, 10_000 ether);
         assertEq(token.balanceOf(alice), 0);
@@ -195,17 +195,17 @@ contract TrustEquityTokenTest is Test {
 
         // Double freeze reverts
         vm.prank(compliance);
-        vm.expectRevert(abi.encodeWithSelector(TrustEquityToken.FreezeStateUnchanged.selector, alice, true));
+        vm.expectRevert(abi.encodeWithSelector(RWASecurityToken.FreezeStateUnchanged.selector, alice, true));
         token.freezeAccount(alice);
 
         // Mint to frozen blocked
         vm.prank(issuer);
-        vm.expectRevert(abi.encodeWithSelector(TrustEquityToken.AccountFrozen.selector, alice));
+        vm.expectRevert(abi.encodeWithSelector(RWASecurityToken.AccountFrozen.selector, alice));
         token.mint(alice, 100 ether);
 
         // Transfer from frozen blocked
         vm.prank(alice);
-        vm.expectRevert(abi.encodeWithSelector(TrustEquityToken.AccountFrozen.selector, alice));
+        vm.expectRevert(abi.encodeWithSelector(RWASecurityToken.AccountFrozen.selector, alice));
         bool okFromFrozen = token.transfer(bob, 100 ether);
         assertFalse(okFromFrozen);
 
@@ -213,13 +213,13 @@ contract TrustEquityTokenTest is Test {
         vm.prank(issuer);
         token.mint(bob, 1000 ether);
         vm.prank(bob);
-        vm.expectRevert(abi.encodeWithSelector(TrustEquityToken.AccountFrozen.selector, alice));
+        vm.expectRevert(abi.encodeWithSelector(RWASecurityToken.AccountFrozen.selector, alice));
         bool okToFrozen = token.transfer(alice, 100 ether);
         assertFalse(okToFrozen);
 
         // Burn from frozen blocked (enforces separation of duties)
         vm.prank(issuer);
-        vm.expectRevert(abi.encodeWithSelector(TrustEquityToken.AccountFrozen.selector, alice));
+        vm.expectRevert(abi.encodeWithSelector(RWASecurityToken.AccountFrozen.selector, alice));
         token.burn(alice, 100 ether);
 
         // Unfreeze restores operations
@@ -239,18 +239,18 @@ contract TrustEquityTokenTest is Test {
         registry.registerInvestor(
             sanctioned,
             RESTRICTED_JURISDICTION,
-            ITrustRegistry.AccreditationLevel.INSTITUTIONAL,
+            IIdentityRegistry.AccreditationLevel.INSTITUTIONAL,
             uint64(block.timestamp + 365 days),
             keccak256("sanctioned-kyc")
         );
 
         // Zero jurisdiction rejected
         vm.prank(compliance);
-        vm.expectRevert(TrustEquityToken.InvalidJurisdiction.selector);
+        vm.expectRevert(RWASecurityToken.InvalidJurisdiction.selector);
         token.setJurisdictionBlocked(0, true);
 
         vm.expectEmit(true, true, false, true);
-        emit TrustEquityToken.JurisdictionRestrictionUpdated(RESTRICTED_JURISDICTION, true, compliance);
+        emit RWASecurityToken.JurisdictionRestrictionUpdated(RESTRICTED_JURISDICTION, true, compliance);
 
         vm.prank(compliance);
         token.setJurisdictionBlocked(RESTRICTED_JURISDICTION, true);
@@ -260,13 +260,13 @@ contract TrustEquityTokenTest is Test {
         // Redundant no-op block rejected
         vm.prank(compliance);
         vm.expectRevert(
-            abi.encodeWithSelector(TrustEquityToken.JurisdictionStateUnchanged.selector, RESTRICTED_JURISDICTION, true)
+            abi.encodeWithSelector(RWASecurityToken.JurisdictionStateUnchanged.selector, RESTRICTED_JURISDICTION, true)
         );
         token.setJurisdictionBlocked(RESTRICTED_JURISDICTION, true);
 
         vm.prank(issuer);
         vm.expectRevert(
-            abi.encodeWithSelector(TrustEquityToken.JurisdictionBlocked.selector, sanctioned, RESTRICTED_JURISDICTION)
+            abi.encodeWithSelector(RWASecurityToken.JurisdictionBlocked.selector, sanctioned, RESTRICTED_JURISDICTION)
         );
         token.mint(sanctioned, 100 ether);
     }
@@ -280,12 +280,12 @@ contract TrustEquityTokenTest is Test {
 
         // Forced transfer to unverified address MUST STILL revert
         vm.prank(compliance);
-        vm.expectRevert(abi.encodeWithSelector(TrustEquityToken.InvestorNotVerified.selector, unverified));
+        vm.expectRevert(abi.encodeWithSelector(RWASecurityToken.InvestorNotVerified.selector, unverified));
         token.forcedTransfer(alice, unverified, 5000 ether, "Invalid recovery target");
 
         // Forced transfer to verified Bob succeeds
         vm.expectEmit(true, true, true, true);
-        emit TrustEquityToken.ForcedTransferExecuted(alice, bob, 5000 ether, compliance, "Court order #2026-441");
+        emit RWASecurityToken.ForcedTransferExecuted(alice, bob, 5000 ether, compliance, "Court order #2026-441");
 
         vm.prank(compliance);
         token.forcedTransfer(alice, bob, 5000 ether, "Court order #2026-441");
@@ -323,15 +323,15 @@ contract TrustEquityTokenTest is Test {
     }
 
     function test_AdminUpdatesRegistryAndDocumentURI() public {
-        TrustRegistry nextRegistry = new TrustRegistry(admin, registrar);
+        IdentityRegistry nextRegistry = new IdentityRegistry(admin, registrar);
 
         // Setting the same registry is rejected to prevent no-op event noise
         vm.prank(admin);
-        vm.expectRevert(abi.encodeWithSelector(TrustEquityToken.RegistryUnchanged.selector, address(registry)));
+        vm.expectRevert(abi.encodeWithSelector(RWASecurityToken.RegistryUnchanged.selector, address(registry)));
         token.setIdentityRegistry(address(registry));
 
         vm.expectEmit(true, true, true, true);
-        emit TrustEquityToken.IdentityRegistryUpdated(address(registry), address(nextRegistry), admin);
+        emit RWASecurityToken.IdentityRegistryUpdated(address(registry), address(nextRegistry), admin);
 
         vm.prank(admin);
         token.setIdentityRegistry(address(nextRegistry));
@@ -339,16 +339,16 @@ contract TrustEquityTokenTest is Test {
 
         // EOA rejected as registry
         vm.prank(admin);
-        vm.expectRevert(abi.encodeWithSelector(TrustEquityToken.RegistryNotContract.selector, alice));
+        vm.expectRevert(abi.encodeWithSelector(RWASecurityToken.RegistryNotContract.selector, alice));
         token.setIdentityRegistry(alice);
 
         string memory addendumURI = "ipfs://bafybeihdwdcefgh4dqkjv67uzcmw7ojee6xedzdetojuzjevtenxquvyku";
         vm.expectEmit(true, false, false, true);
-        emit TrustEquityToken.TrustDocumentURIUpdated(TRUST_DOC_URI, addendumURI, admin);
+        emit RWASecurityToken.OfferingDocumentURIUpdated(OFFERING_DOC_URI, addendumURI, admin);
 
         vm.prank(admin);
-        token.setTrustDocumentURI(addendumURI);
-        assertEq(token.trustDocumentURI(), addendumURI);
+        token.setOfferingDocumentURI(addendumURI);
+        assertEq(token.offeringDocumentURI(), addendumURI);
     }
 
     // -------------------------------------------------------------------------
@@ -368,7 +368,7 @@ contract TrustEquityTokenTest is Test {
 
         if (secondMint == 0) {
             vm.prank(issuer);
-            vm.expectRevert(TrustEquityToken.ZeroAmount.selector);
+            vm.expectRevert(RWASecurityToken.ZeroAmount.selector);
             token.mint(bob, secondMint);
         } else if (secondMint <= remaining) {
             vm.prank(issuer);
@@ -378,7 +378,7 @@ contract TrustEquityTokenTest is Test {
         } else {
             vm.prank(issuer);
             vm.expectRevert(
-                abi.encodeWithSelector(TrustEquityToken.CapExceeded.selector, boundedFirst, secondMint, MAX_SUPPLY)
+                abi.encodeWithSelector(RWASecurityToken.CapExceeded.selector, boundedFirst, secondMint, MAX_SUPPLY)
             );
             token.mint(bob, secondMint);
             assertEq(token.totalSupply(), boundedFirst);
@@ -395,7 +395,7 @@ contract TrustEquityTokenTest is Test {
 
         // 1. Mint to unverified recipient must revert
         vm.prank(issuer);
-        vm.expectRevert(abi.encodeWithSelector(TrustEquityToken.InvestorNotVerified.selector, randomRecipient));
+        vm.expectRevert(abi.encodeWithSelector(RWASecurityToken.InvestorNotVerified.selector, randomRecipient));
         token.mint(randomRecipient, amount);
         assertEq(token.balanceOf(randomRecipient), 0);
 
@@ -404,14 +404,14 @@ contract TrustEquityTokenTest is Test {
         token.mint(alice, amount);
 
         vm.prank(alice);
-        vm.expectRevert(abi.encodeWithSelector(TrustEquityToken.InvestorNotVerified.selector, randomRecipient));
+        vm.expectRevert(abi.encodeWithSelector(RWASecurityToken.InvestorNotVerified.selector, randomRecipient));
         bool okTransfer = token.transfer(randomRecipient, amount);
         assertFalse(okTransfer);
         assertEq(token.balanceOf(randomRecipient), 0);
 
         // 3. Even compliance forcedTransfer to unverified recipient must revert
         vm.prank(compliance);
-        vm.expectRevert(abi.encodeWithSelector(TrustEquityToken.InvestorNotVerified.selector, randomRecipient));
+        vm.expectRevert(abi.encodeWithSelector(RWASecurityToken.InvestorNotVerified.selector, randomRecipient));
         token.forcedTransfer(alice, randomRecipient, amount, "Fuzz compliance check");
         assertEq(token.balanceOf(randomRecipient), 0);
     }
@@ -431,17 +431,17 @@ contract TrustEquityTokenTest is Test {
         token.freezeAccount(alice);
 
         vm.prank(alice);
-        vm.expectRevert(abi.encodeWithSelector(TrustEquityToken.AccountFrozen.selector, alice));
+        vm.expectRevert(abi.encodeWithSelector(RWASecurityToken.AccountFrozen.selector, alice));
         bool okOut = token.transfer(bob, moveAmount);
         assertFalse(okOut);
 
         vm.prank(bob);
-        vm.expectRevert(abi.encodeWithSelector(TrustEquityToken.AccountFrozen.selector, alice));
+        vm.expectRevert(abi.encodeWithSelector(RWASecurityToken.AccountFrozen.selector, alice));
         bool okIn = token.transfer(alice, moveAmount);
         assertFalse(okIn);
 
         vm.prank(issuer);
-        vm.expectRevert(abi.encodeWithSelector(TrustEquityToken.AccountFrozen.selector, alice));
+        vm.expectRevert(abi.encodeWithSelector(RWASecurityToken.AccountFrozen.selector, alice));
         token.burn(alice, moveAmount);
 
         assertEq(token.balanceOf(alice), minted);

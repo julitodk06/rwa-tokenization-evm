@@ -4,15 +4,15 @@ pragma solidity ^0.8.24;
 import {ERC20} from "@openzeppelin/contracts/token/ERC20/ERC20.sol";
 import {AccessControl} from "@openzeppelin/contracts/access/AccessControl.sol";
 import {Pausable} from "@openzeppelin/contracts/utils/Pausable.sol";
-import {ITrustRegistry} from "./interfaces/ITrustRegistry.sol";
+import {IIdentityRegistry} from "./interfaces/IIdentityRegistry.sol";
 
-/// @title TrustEquityToken
+/// @title RWASecurityToken
 /// @author Julio Antonio Villalobo
 /// @notice Permissioned ERC-3643-inspired security token representing fractional beneficial
-///         interests in an isolated Real-World Asset (RWA) fiduciary trust (fideicomiso).
+///         interests in an isolated Real-World Asset (RWA) legal vehicle (e.g., SPV / fideicomiso).
 /// @dev Key compliance and security invariants:
-///      1. Supply Cap: `totalSupply()` can NEVER exceed the immutable `maxSupply` bound to the
-///         trust's underlying net asset valuation.
+///      1. Supply Cap: `totalSupply()` can NEVER exceed the immutable `MAX_SUPPLY` bound to the
+///         offering's underlying net asset valuation.
 ///      2. On-Chain Compliance Gate (`_update`):
 ///         - Minting (`from == address(0)`): blocked when paused, cap exceeded, or recipient lacks
 ///           active KYC, minimum accreditation, allowed jurisdiction, or is frozen.
@@ -20,13 +20,13 @@ import {ITrustRegistry} from "./interfaces/ITrustRegistry.sol";
 ///           or either sender or recipient is frozen or fails KYC/accreditation/jurisdiction checks.
 ///         - Redemptions / burning (`to == address(0)`): restricted to `ISSUER_ROLE`, blocked when
 ///           paused or when holder is frozen (enforcing separation of duties between compliance
-///           and trustee issuance/liquidation).
+///           and issuer redemption/liquidation).
 ///         - Forced compliance transfers (`forcedTransfer`): restricted to `COMPLIANCE_ROLE` for
 ///           court orders, probate, or wallet recovery; bypasses sender freeze/KYC only, while
 ///           strictly enforcing all recipient KYC, accreditation, jurisdiction, and freeze rules.
 ///      3. No unverified or frozen address can EVER receive tokens through any entrypoint.
-contract TrustEquityToken is ERC20, AccessControl, Pausable {
-    /// @notice Role authorized to mint trust participation tokens and burn upon redemption/liquidation.
+contract RWASecurityToken is ERC20, AccessControl, Pausable {
+    /// @notice Role authorized to mint participation tokens and burn upon redemption/liquidation.
     bytes32 public constant ISSUER_ROLE = keccak256("ISSUER_ROLE");
 
     /// @notice Role authorized to freeze/unfreeze accounts, restrict jurisdictions, and execute recovery transfers.
@@ -35,51 +35,51 @@ contract TrustEquityToken is ERC20, AccessControl, Pausable {
     /// @notice Role authorized to trigger emergency circuit-breaker pauses.
     bytes32 public constant PAUSER_ROLE = keccak256("PAUSER_ROLE");
 
-    /// @notice Initialization parameters for an isolated fiduciary trust token.
-    /// @param name ERC-20 token name (e.g., "Fideicomiso Torre Norte Series A").
-    /// @param symbol ERC-20 ticker symbol (e.g., "FTN-A").
-    /// @param trustId Unique canonical identifier of the legal trust vehicle.
-    /// @param trustDocumentURI Off-chain URI / IPFS CID pointing to the executed trust deed.
-    /// @param maxSupply Immutable maximum token supply backed by the trust's equity cap.
-    /// @param identityRegistry Address of the `ITrustRegistry` KYC/accreditation contract.
-    /// @param minAccreditation Minimum investor accreditation tier required for this trust.
+    /// @notice Initialization parameters for an isolated RWA security token offering.
+    /// @param name ERC-20 token name (e.g., "Torre Norte Real Estate Series A").
+    /// @param symbol ERC-20 ticker symbol (e.g., "TNR-A").
+    /// @param assetId Unique canonical identifier of the underlying legal vehicle / offering.
+    /// @param offeringDocumentURI Off-chain URI / IPFS CID pointing to the legal deed or prospectus.
+    /// @param maxSupply Immutable maximum token supply backed by the offering's equity cap.
+    /// @param identityRegistry Address of the `IIdentityRegistry` KYC/accreditation contract.
+    /// @param minAccreditation Minimum investor accreditation tier required for this offering.
     /// @param admin Address receiving `DEFAULT_ADMIN_ROLE`.
     /// @param issuer Address receiving `ISSUER_ROLE`.
     /// @param compliance Address receiving `COMPLIANCE_ROLE`.
     /// @param pauser Address receiving `PAUSER_ROLE`.
-    struct TrustConfig {
+    struct TokenConfig {
         string name;
         string symbol;
-        bytes32 trustId;
-        string trustDocumentURI;
+        bytes32 assetId;
+        string offeringDocumentURI;
         uint256 maxSupply;
         address identityRegistry;
-        ITrustRegistry.AccreditationLevel minAccreditation;
+        IIdentityRegistry.AccreditationLevel minAccreditation;
         address admin;
         address issuer;
         address compliance;
         address pauser;
     }
 
-    /// @notice Unique canonical identifier of the legal trust vehicle.
-    bytes32 public immutable TRUST_ID;
+    /// @notice Unique canonical identifier of the underlying RWA legal vehicle / offering.
+    bytes32 public immutable ASSET_ID;
 
-    /// @notice Immutable maximum supply cap bound to the fiduciary trust's equity valuation.
+    /// @notice Immutable maximum supply cap bound to the offering's underlying equity valuation.
     uint256 public immutable MAX_SUPPLY;
 
-    /// @notice Minimum accreditation tier required to hold tokens of this trust.
-    ITrustRegistry.AccreditationLevel public immutable MIN_ACCREDITATION;
+    /// @notice Minimum accreditation tier required to hold tokens of this offering.
+    IIdentityRegistry.AccreditationLevel public immutable MIN_ACCREDITATION;
 
     /// @notice Active on-chain identity and KYC registry contract.
-    ITrustRegistry public identityRegistry;
+    IIdentityRegistry public identityRegistry;
 
-    /// @notice URI / content hash of the legal trust deed and regulatory prospectus.
-    string public trustDocumentURI;
+    /// @notice URI / content hash of the legal offering deed and regulatory prospectus.
+    string public offeringDocumentURI;
 
     /// @dev Accounts frozen by compliance (cannot send, receive, or redeem tokens).
     mapping(address account => bool frozen) private _frozen;
 
-    /// @dev ISO-3166 numeric jurisdiction codes restricted from holding tokens in this trust.
+    /// @dev ISO-3166 numeric jurisdiction codes restricted from holding tokens in this offering.
     mapping(uint16 jurisdiction => bool blocked) private _blockedJurisdictions;
 
     /// @dev Scoped flag enabling `COMPLIANCE_ROLE` recovery transfers from frozen/expired senders
@@ -89,13 +89,13 @@ contract TrustEquityToken is ERC20, AccessControl, Pausable {
     /// @notice Emitted when tokens are minted to a verified investor during primary issuance.
     event TokensIssued(address indexed to, uint256 amount, address indexed issuer);
 
-    /// @notice Emitted when tokens are burned during trust redemption or liquidation.
+    /// @notice Emitted when tokens are burned during offering redemption or liquidation.
     event TokensRedeemed(address indexed from, uint256 amount, address indexed issuer);
 
     /// @notice Emitted when an account is frozen or unfrozen by compliance.
     event AccountFreezeUpdated(address indexed account, bool frozen, address indexed complianceOfficer);
 
-    /// @notice Emitted when a jurisdiction restriction is enabled or removed for this trust.
+    /// @notice Emitted when a jurisdiction restriction is enabled or removed for this offering.
     event JurisdictionRestrictionUpdated(uint16 indexed jurisdiction, bool blocked, address indexed complianceOfficer);
 
     /// @notice Emitted when compliance executes a regulated recovery or court-ordered transfer.
@@ -108,8 +108,8 @@ contract TrustEquityToken is ERC20, AccessControl, Pausable {
         address indexed previousRegistry, address indexed newRegistry, address indexed updatedBy
     );
 
-    /// @notice Emitted when the legal trust deed URI is updated by admin.
-    event TrustDocumentURIUpdated(string previousURI, string newURI, address indexed updatedBy);
+    /// @notice Emitted when the legal offering deed / prospectus URI is updated by admin.
+    event OfferingDocumentURIUpdated(string previousURI, string newURI, address indexed updatedBy);
 
     /// @notice Reverted when a required address parameter is `address(0)`.
     error ZeroAddress();
@@ -117,8 +117,8 @@ contract TrustEquityToken is ERC20, AccessControl, Pausable {
     /// @notice Reverted when an amount or cap parameter is zero.
     error ZeroAmount();
 
-    /// @notice Reverted when the trust identifier is empty.
-    error InvalidTrustId();
+    /// @notice Reverted when the asset identifier is empty.
+    error InvalidAssetId();
 
     /// @notice Reverted when minimum accreditation is set to `NONE`.
     error InvalidMinAccreditation();
@@ -134,10 +134,10 @@ contract TrustEquityToken is ERC20, AccessControl, Pausable {
 
     /// @notice Reverted when an investor's accreditation tier is below `MIN_ACCREDITATION`.
     error InsufficientAccreditation(
-        address account, ITrustRegistry.AccreditationLevel current, ITrustRegistry.AccreditationLevel required
+        address account, IIdentityRegistry.AccreditationLevel current, IIdentityRegistry.AccreditationLevel required
     );
 
-    /// @notice Reverted when an investor belongs to a jurisdiction blocked for this trust.
+    /// @notice Reverted when an investor belongs to a jurisdiction blocked for this offering.
     error JurisdictionBlocked(address account, uint16 jurisdiction);
 
     /// @notice Reverted when attempting to freeze an already frozen account or unfreeze an active one.
@@ -155,12 +155,12 @@ contract TrustEquityToken is ERC20, AccessControl, Pausable {
     /// @notice Reverted when attempting to apply an unchanged jurisdiction restriction state.
     error JurisdictionStateUnchanged(uint16 jurisdiction, bool currentState);
 
-    /// @notice Deploys an isolated permissioned security token for a fiduciary trust.
-    /// @param config Structured trust configuration and role assignments.
-    constructor(TrustConfig memory config) ERC20(config.name, config.symbol) {
-        if (config.trustId == bytes32(0)) revert InvalidTrustId();
+    /// @notice Deploys an isolated permissioned security token for an RWA offering.
+    /// @param config Structured offering configuration and role assignments.
+    constructor(TokenConfig memory config) ERC20(config.name, config.symbol) {
+        if (config.assetId == bytes32(0)) revert InvalidAssetId();
         if (config.maxSupply == 0) revert ZeroAmount();
-        if (config.minAccreditation == ITrustRegistry.AccreditationLevel.NONE) {
+        if (config.minAccreditation == IIdentityRegistry.AccreditationLevel.NONE) {
             revert InvalidMinAccreditation();
         }
         if (
@@ -173,11 +173,11 @@ contract TrustEquityToken is ERC20, AccessControl, Pausable {
             revert RegistryNotContract(config.identityRegistry);
         }
 
-        TRUST_ID = config.trustId;
+        ASSET_ID = config.assetId;
         MAX_SUPPLY = config.maxSupply;
         MIN_ACCREDITATION = config.minAccreditation;
-        identityRegistry = ITrustRegistry(config.identityRegistry);
-        trustDocumentURI = config.trustDocumentURI;
+        identityRegistry = IIdentityRegistry(config.identityRegistry);
+        offeringDocumentURI = config.offeringDocumentURI;
 
         _grantRole(DEFAULT_ADMIN_ROLE, config.admin);
         _grantRole(ISSUER_ROLE, config.issuer);
@@ -196,7 +196,7 @@ contract TrustEquityToken is ERC20, AccessControl, Pausable {
         emit TokensIssued(to, amount, msg.sender);
     }
 
-    /// @notice Burns participation tokens from an investor during redemption or trust liquidation.
+    /// @notice Burns participation tokens from an investor during redemption or offering liquidation.
     /// @dev Blocked if the contract is paused or the holder account is frozen.
     /// @param from Investor address whose tokens are being redeemed.
     /// @param amount Number of token units to burn.
@@ -228,7 +228,7 @@ contract TrustEquityToken is ERC20, AccessControl, Pausable {
         emit AccountFreezeUpdated(account, false, msg.sender);
     }
 
-    /// @notice Blocks or unblocks an ISO-3166 numeric jurisdiction code for this trust.
+    /// @notice Blocks or unblocks an ISO-3166 numeric jurisdiction code for this offering.
     /// @param jurisdiction ISO-3166-1 numeric jurisdiction code (non-zero).
     /// @param blocked True to block the jurisdiction, false to allow it.
     function setJurisdictionBlocked(uint16 jurisdiction, bool blocked) external onlyRole(COMPLIANCE_ROLE) {
@@ -272,8 +272,8 @@ contract TrustEquityToken is ERC20, AccessControl, Pausable {
         _unpause();
     }
 
-    /// @notice Updates the identity registry contract referenced by this trust token.
-    /// @param newRegistry Address of the new deployed `ITrustRegistry` contract.
+    /// @notice Updates the identity registry contract referenced by this offering token.
+    /// @param newRegistry Address of the new deployed `IIdentityRegistry` contract.
     function setIdentityRegistry(address newRegistry) external onlyRole(DEFAULT_ADMIN_ROLE) {
         if (newRegistry == address(0)) revert ZeroAddress();
         if (newRegistry.code.length == 0) revert RegistryNotContract(newRegistry);
@@ -281,16 +281,16 @@ contract TrustEquityToken is ERC20, AccessControl, Pausable {
         address previous = address(identityRegistry);
         if (newRegistry == previous) revert RegistryUnchanged(newRegistry);
 
-        identityRegistry = ITrustRegistry(newRegistry);
+        identityRegistry = IIdentityRegistry(newRegistry);
         emit IdentityRegistryUpdated(previous, newRegistry, msg.sender);
     }
 
-    /// @notice Updates the legal trust deed / prospectus URI (e.g., trust addendum).
+    /// @notice Updates the legal offering deed / prospectus URI (e.g., offering addendum).
     /// @param newURI Updated document URI or IPFS CID.
-    function setTrustDocumentURI(string calldata newURI) external onlyRole(DEFAULT_ADMIN_ROLE) {
-        string memory previous = trustDocumentURI;
-        trustDocumentURI = newURI;
-        emit TrustDocumentURIUpdated(previous, newURI, msg.sender);
+    function setOfferingDocumentURI(string calldata newURI) external onlyRole(DEFAULT_ADMIN_ROLE) {
+        string memory previous = offeringDocumentURI;
+        offeringDocumentURI = newURI;
+        emit OfferingDocumentURIUpdated(previous, newURI, msg.sender);
     }
 
     /// @notice Returns whether an account is currently frozen.
@@ -300,7 +300,7 @@ contract TrustEquityToken is ERC20, AccessControl, Pausable {
         return _frozen[account];
     }
 
-    /// @notice Returns whether a jurisdiction code is currently blocked for this trust.
+    /// @notice Returns whether a jurisdiction code is currently blocked for this offering.
     /// @param jurisdiction ISO-3166-1 numeric jurisdiction code.
     /// @return blocked True if blocked.
     function isJurisdictionBlocked(uint16 jurisdiction) external view returns (bool blocked) {
@@ -319,7 +319,7 @@ contract TrustEquityToken is ERC20, AccessControl, Pausable {
     function canHoldTokens(address account) external view returns (bool eligible) {
         if (account == address(0) || _frozen[account]) return false;
 
-        ITrustRegistry.InvestorIdentity memory id = identityRegistry.getIdentity(account);
+        IIdentityRegistry.InvestorIdentity memory id = identityRegistry.getIdentity(account);
         // forge-lint: disable-next-line(block-timestamp) -- multi-month KYC expiry is insensitive to ~12s validator drift
         if (!id.isVerified || id.expiresAt <= block.timestamp) return false;
         if (uint8(id.accreditation) < uint8(MIN_ACCREDITATION)) return false;
@@ -331,7 +331,7 @@ contract TrustEquityToken is ERC20, AccessControl, Pausable {
     /// @dev Central OpenZeppelin v5 ERC-20 hook enforcing pause, supply cap, freeze, and KYC rules
     ///      across every mint, transfer, and burn path (Checks-Effects-Interactions).
     function _update(address from, address to, uint256 value) internal override whenNotPaused {
-        // 1. Minting path: enforce immutable fiduciary supply cap without overflow risk.
+        // 1. Minting path: enforce immutable offering supply cap without overflow risk.
         if (from == address(0)) {
             uint256 currentSupply = totalSupply();
             if (value > MAX_SUPPLY - currentSupply) {
@@ -343,7 +343,7 @@ contract TrustEquityToken is ERC20, AccessControl, Pausable {
         if (from != address(0) && !_inForcedTransfer) {
             if (_frozen[from]) revert AccountFrozen(from);
             // Enforce sender KYC on secondary transfers; allow ISSUER_ROLE redemptions (burn)
-            // from non-frozen holders even if their KYC expired prior to trust liquidation.
+            // from non-frozen holders even if their KYC expired prior to offering maturity.
             if (to != address(0)) {
                 _enforceCompliance(from);
             }
@@ -361,7 +361,7 @@ contract TrustEquityToken is ERC20, AccessControl, Pausable {
 
     /// @dev Validates active KYC, minimum accreditation tier, and allowed jurisdiction against `identityRegistry`.
     function _enforceCompliance(address account) internal view {
-        ITrustRegistry.InvestorIdentity memory id = identityRegistry.getIdentity(account);
+        IIdentityRegistry.InvestorIdentity memory id = identityRegistry.getIdentity(account);
 
         // forge-lint: disable-next-line(block-timestamp) -- multi-month KYC expiry is insensitive to ~12s validator drift
         if (!id.isVerified || id.expiresAt <= block.timestamp) {

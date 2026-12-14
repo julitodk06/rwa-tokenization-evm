@@ -2,18 +2,18 @@
 pragma solidity ^0.8.24;
 
 import {AccessControl} from "@openzeppelin/contracts/access/AccessControl.sol";
-import {ITrustRegistry} from "./interfaces/ITrustRegistry.sol";
+import {IIdentityRegistry} from "./interfaces/IIdentityRegistry.sol";
 
-/// @title TrustRegistry
+/// @title IdentityRegistry
 /// @author Julio Antonio Villalobo
 /// @notice Institutional on-chain KYC/AML whitelist and accreditation registry shared across
-///         multiple real-world asset (RWA) fiduciary trust token deployments.
+///         multiple isolated Real-World Asset (RWA) security token offerings.
 /// @dev Follows ERC-3643 identity-registry principles with role-based access control:
 ///      - `DEFAULT_ADMIN_ROLE`: manages compliance registrar assignments.
 ///      - `REGISTRAR_ROLE`: registers, renews, and revokes investor KYC status.
 ///      Zero PII is stored on-chain; only compliance flags, ISO-3166 numeric jurisdiction,
 ///      accreditation tier, expiration timestamp, and a cryptographic dossier commitment hash.
-contract TrustRegistry is AccessControl, ITrustRegistry {
+contract IdentityRegistry is AccessControl, IIdentityRegistry {
     /// @notice Role authorized to onboard, renew, and revoke verified investors.
     bytes32 public constant REGISTRAR_ROLE = keccak256("REGISTRAR_ROLE");
 
@@ -32,7 +32,7 @@ contract TrustRegistry is AccessControl, ITrustRegistry {
         _grantRole(REGISTRAR_ROLE, registrar);
     }
 
-    /// @inheritdoc ITrustRegistry
+    /// @inheritdoc IIdentityRegistry
     function registerInvestor(
         address investor,
         uint16 jurisdiction,
@@ -70,7 +70,7 @@ contract TrustRegistry is AccessControl, ITrustRegistry {
         }
     }
 
-    /// @inheritdoc ITrustRegistry
+    /// @inheritdoc IIdentityRegistry
     function renewKyc(address investor, uint64 newExpiresAt, bytes32 newIdentityHash)
         external
         onlyRole(REGISTRAR_ROLE)
@@ -90,7 +90,7 @@ contract TrustRegistry is AccessControl, ITrustRegistry {
         emit InvestorKycRenewed(investor, msg.sender, previousExpiresAt, newExpiresAt, newIdentityHash);
     }
 
-    /// @inheritdoc ITrustRegistry
+    /// @inheritdoc IIdentityRegistry
     function revokeInvestor(address investor, string calldata reason) external onlyRole(REGISTRAR_ROLE) {
         if (investor == address(0)) revert ZeroAddress();
 
@@ -103,14 +103,14 @@ contract TrustRegistry is AccessControl, ITrustRegistry {
         emit InvestorRevoked(investor, msg.sender, reason);
     }
 
-    /// @inheritdoc ITrustRegistry
+    /// @inheritdoc IIdentityRegistry
     function isVerified(address investor) external view returns (bool verified) {
         InvestorIdentity storage record = _identities[investor];
         // forge-lint: disable-next-line(block-timestamp) -- multi-month KYC expiry is insensitive to ~12s validator drift
         return record.isVerified && record.expiresAt > block.timestamp;
     }
 
-    /// @inheritdoc ITrustRegistry
+    /// @inheritdoc IIdentityRegistry
     function isVerifiedWithMinimumTier(address investor, AccreditationLevel minLevel)
         external
         view
@@ -121,7 +121,7 @@ contract TrustRegistry is AccessControl, ITrustRegistry {
         return record.isVerified && record.expiresAt > block.timestamp && uint8(record.accreditation) >= uint8(minLevel);
     }
 
-    /// @inheritdoc ITrustRegistry
+    /// @inheritdoc IIdentityRegistry
     function getIdentity(address investor) external view returns (InvestorIdentity memory identity) {
         return _identities[investor];
     }
