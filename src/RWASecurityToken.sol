@@ -417,12 +417,15 @@ contract RWASecurityToken is ERC20, AccessControl, Pausable {
 
         uint256 snapshotEpoch = _currentSnapshotId;
         if (from != address(0)) {
+            // slither-disable-next-line unused-return
             _balanceCheckpoints[from].push(snapshotEpoch, balanceOf(from));
         }
         if (to != address(0)) {
+            // slither-disable-next-line unused-return
             _balanceCheckpoints[to].push(snapshotEpoch, balanceOf(to));
         }
         if (from == address(0) || to == address(0)) {
+            // slither-disable-next-line unused-return
             _totalSupplyCheckpoints.push(snapshotEpoch, totalSupply());
         }
     }
