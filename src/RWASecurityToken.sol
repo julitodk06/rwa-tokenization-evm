@@ -4,6 +4,7 @@ pragma solidity ^0.8.24;
 import {ERC20} from "@openzeppelin/contracts/token/ERC20/ERC20.sol";
 import {AccessControl} from "@openzeppelin/contracts/access/AccessControl.sol";
 import {Pausable} from "@openzeppelin/contracts/utils/Pausable.sol";
+import {Checkpoints} from "@openzeppelin/contracts/utils/structs/Checkpoints.sol";
 import {IIdentityRegistry} from "./interfaces/IIdentityRegistry.sol";
 
 /// @title RWASecurityToken
@@ -26,6 +27,8 @@ import {IIdentityRegistry} from "./interfaces/IIdentityRegistry.sol";
 ///           strictly enforcing all recipient KYC, accreditation, jurisdiction, and freeze rules.
 ///      3. No unverified or frozen address can EVER receive tokens through any entrypoint.
 contract RWASecurityToken is ERC20, AccessControl, Pausable {
+    using Checkpoints for Checkpoints.Trace256;
+
     /// @notice Role authorized to mint participation tokens and burn upon redemption/liquidation.
     bytes32 public constant ISSUER_ROLE = keccak256("ISSUER_ROLE");
 
@@ -34,6 +37,9 @@ contract RWASecurityToken is ERC20, AccessControl, Pausable {
 
     /// @notice Role authorized to trigger emergency circuit-breaker pauses.
     bytes32 public constant PAUSER_ROLE = keccak256("PAUSER_ROLE");
+
+    /// @notice Role authorized to seal balance/supply snapshots (e.g., `YieldDistributor` for rent payouts).
+    bytes32 public constant SNAPSHOT_ROLE = keccak256("SNAPSHOT_ROLE");
 
     /// @notice Initialization parameters for an isolated RWA security token offering.
     /// @param name ERC-20 token name (e.g., "Torre Norte Real Estate Series A").
@@ -86,6 +92,15 @@ contract RWASecurityToken is ERC20, AccessControl, Pausable {
     ///      while keeping all recipient compliance checks strictly enforced.
     bool private _inForcedTransfer;
 
+    /// @dev Active 1-based snapshot epoch; sealed snapshots satisfy `1 <= id < _currentSnapshotId`.
+    uint256 private _currentSnapshotId;
+
+    /// @dev Historical balance checkpoints per holder indexed by snapshot epoch.
+    mapping(address account => Checkpoints.Trace256 trace) private _balanceCheckpoints;
+
+    /// @dev Historical total supply checkpoints indexed by snapshot epoch.
+    Checkpoints.Trace256 private _totalSupplyCheckpoints;
+
     /// @notice Emitted when tokens are minted to a verified investor during primary issuance.
     event TokensIssued(address indexed to, uint256 amount, address indexed issuer);
 
@@ -110,6 +125,9 @@ contract RWASecurityToken is ERC20, AccessControl, Pausable {
 
     /// @notice Emitted when the legal offering deed / prospectus URI is updated by admin.
     event OfferingDocumentURIUpdated(string previousURI, string newURI, address indexed updatedBy);
+
+    /// @notice Emitted when an immutable balance and supply snapshot is sealed for yield distribution or governance.
+    event SnapshotCreated(uint256 indexed snapshotId, address indexed createdBy);
 
     /// @notice Reverted when a required address parameter is `address(0)`.
     error ZeroAddress();
@@ -155,6 +173,9 @@ contract RWASecurityToken is ERC20, AccessControl, Pausable {
     /// @notice Reverted when attempting to apply an unchanged jurisdiction restriction state.
     error JurisdictionStateUnchanged(uint16 jurisdiction, bool currentState);
 
+    /// @notice Reverted when querying a zero or not-yet-sealed snapshot identifier.
+    error InvalidSnapshotId(uint256 snapshotId);
+
     /// @notice Deploys an isolated permissioned security token for an RWA offering.
     /// @param config Structured offering configuration and role assignments.
     constructor(TokenConfig memory config) ERC20(config.name, config.symbol) {
@@ -178,9 +199,11 @@ contract RWASecurityToken is ERC20, AccessControl, Pausable {
         MIN_ACCREDITATION = config.minAccreditation;
         identityRegistry = IIdentityRegistry(config.identityRegistry);
         offeringDocumentURI = config.offeringDocumentURI;
+        _currentSnapshotId = 1;
 
         _grantRole(DEFAULT_ADMIN_ROLE, config.admin);
         _grantRole(ISSUER_ROLE, config.issuer);
+        _grantRole(SNAPSHOT_ROLE, config.issuer);
         _grantRole(COMPLIANCE_ROLE, config.compliance);
         _grantRole(PAUSER_ROLE, config.pauser);
     }
@@ -293,6 +316,40 @@ contract RWASecurityToken is ERC20, AccessControl, Pausable {
         emit OfferingDocumentURIUpdated(previous, newURI, msg.sender);
     }
 
+    /// @notice Seals the current balance and supply state under a new immutable snapshot ID.
+    /// @dev Subsequent balance mutations write to the next epoch, preventing post-record-date double claims.
+    /// @return snapshotId The sealed 1-based snapshot identifier.
+    function createSnapshot() external onlyRole(SNAPSHOT_ROLE) returns (uint256 snapshotId) {
+        snapshotId = _currentSnapshotId;
+        unchecked {
+            _currentSnapshotId = snapshotId + 1;
+        }
+        emit SnapshotCreated(snapshotId, msg.sender);
+    }
+
+    /// @notice Returns the next unsealed snapshot epoch identifier.
+    /// @return currentId Active epoch ID (`currentId - 1` is the latest sealed snapshot).
+    function currentSnapshotId() external view returns (uint256 currentId) {
+        return _currentSnapshotId;
+    }
+
+    /// @notice Returns the historical token balance of `account` at a sealed `snapshotId`.
+    /// @param account Holder wallet address.
+    /// @param snapshotId Sealed snapshot identifier (`1 <= snapshotId < _currentSnapshotId`).
+    /// @return historicalBalance Account balance recorded at `snapshotId`.
+    function balanceOfAt(address account, uint256 snapshotId) external view returns (uint256 historicalBalance) {
+        if (snapshotId == 0 || snapshotId >= _currentSnapshotId) revert InvalidSnapshotId(snapshotId);
+        return _balanceCheckpoints[account].upperLookupRecent(snapshotId);
+    }
+
+    /// @notice Returns the historical `totalSupply()` recorded at a sealed `snapshotId`.
+    /// @param snapshotId Sealed snapshot identifier (`1 <= snapshotId < _currentSnapshotId`).
+    /// @return historicalSupply Total token supply recorded at `snapshotId`.
+    function totalSupplyAt(uint256 snapshotId) external view returns (uint256 historicalSupply) {
+        if (snapshotId == 0 || snapshotId >= _currentSnapshotId) revert InvalidSnapshotId(snapshotId);
+        return _totalSupplyCheckpoints.upperLookupRecent(snapshotId);
+    }
+
     /// @notice Returns whether an account is currently frozen.
     /// @param account Wallet address to query.
     /// @return frozen True if the account is frozen.
@@ -355,8 +412,19 @@ contract RWASecurityToken is ERC20, AccessControl, Pausable {
             _enforceCompliance(to);
         }
 
-        // 4. Effects: execute balance and supply state transitions.
+        // 4. Effects: execute balance and supply state transitions and record snapshot checkpoints.
         super._update(from, to, value);
+
+        uint256 snapshotEpoch = _currentSnapshotId;
+        if (from != address(0)) {
+            _balanceCheckpoints[from].push(snapshotEpoch, balanceOf(from));
+        }
+        if (to != address(0)) {
+            _balanceCheckpoints[to].push(snapshotEpoch, balanceOf(to));
+        }
+        if (from == address(0) || to == address(0)) {
+            _totalSupplyCheckpoints.push(snapshotEpoch, totalSupply());
+        }
     }
 
     /// @dev Validates active KYC, minimum accreditation tier, and allowed jurisdiction against `identityRegistry`.

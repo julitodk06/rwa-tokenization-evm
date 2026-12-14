@@ -59,8 +59,9 @@ Tokenizing real estate and institutional real-world assets under ring-fenced leg
 | :--- | :--- | :--- |
 | [`src/interfaces/IIdentityRegistry.sol`](src/interfaces/IIdentityRegistry.sol) | Canonical interface, `AccreditationLevel` enum, `InvestorIdentity` struct, custom errors, and events. | Decouples security tokens from registry implementation upgrades. |
 | [`src/IdentityRegistry.sol`](src/IdentityRegistry.sol) | Institutional KYC/AML whitelist with single & batch onboarding, KYC renewal, and immediate revocation. | `DEFAULT_ADMIN_ROLE`, `REGISTRAR_ROLE`; emits `InvestorRegistered`, `InvestorKycRenewed`, and `InvestorRevoked` with actor attribution. |
-| [`src/RWASecurityToken.sol`](src/RWASecurityToken.sol) | Permissioned security token representing fractional participation certificates in a single RWA offering. | `DEFAULT_ADMIN_ROLE`, `ISSUER_ROLE`, `COMPLIANCE_ROLE`, `PAUSER_ROLE`; emits `TokensIssued`, `TokensRedeemed`, `AccountFreezeUpdated`, `JurisdictionRestrictionUpdated`, `ForcedTransferExecuted`, `IdentityRegistryUpdated`, `OfferingDocumentURIUpdated`, `Paused`/`Unpaused`. |
+| [`src/RWASecurityToken.sol`](src/RWASecurityToken.sol) | Permissioned security token representing fractional participation certificates in a single RWA offering, with `Checkpoints.Trace256` balance/supply snapshots. | `DEFAULT_ADMIN_ROLE`, `ISSUER_ROLE`, `SNAPSHOT_ROLE`, `COMPLIANCE_ROLE`, `PAUSER_ROLE`; emits `TokensIssued`, `TokensRedeemed`, `SnapshotCreated`, `AccountFreezeUpdated`, `JurisdictionRestrictionUpdated`, `ForcedTransferExecuted`, `IdentityRegistryUpdated`, `OfferingDocumentURIUpdated`, `Paused`/`Unpaused`. |
 | [`src/RWATokenFactory.sol`](src/RWATokenFactory.sol) | Factory deploying isolated `RWASecurityToken` instances per offering with duplicate-ID protection, `ReentrancyGuard`, and enumeration. | `DEFAULT_ADMIN_ROLE`, `DEPLOYER_ROLE`; emits indexed `OfferingDeployed` and `DefaultRegistryUpdated` events for backend indexers. |
+| [`src/YieldDistributor.sol`](src/YieldDistributor.sol) | Pull-over-push institutional rent/coupon distributor in ERC-20 stablecoins (e.g., USDC) bound to sealed `RWASecurityToken` snapshots. | `DEFAULT_ADMIN_ROLE`, `DISTRIBUTOR_ROLE`, `PAUSER_ROLE`; `SafeERC20`, `ReentrancyGuard`, `Math.mulDiv` rounding down, fee-on-transfer guard, frozen-account claim block, and post-deadline `sweepUnclaimed`. |
 
 ---
 
@@ -132,12 +133,15 @@ In production environments, **`DEFAULT_ADMIN_ROLE` MUST NEVER be assigned to a s
    - **Immediate effect:** Blocks all primary mints (`mint`), secondary transfers (`transfer`/`transferFrom`), and incoming `forcedTransfer` receipts involving accounts registered under that jurisdiction.
    - **Non-confiscatory behavior:** Existing balances are **never destroyed automatically**. Holders retain on-chain balance visibility while regulated exit remains possible via issuer redemption (`ISSUER_ROLE` `burn`, if not frozen) or compliance-ordered `forcedTransfer` to a verified investor in an allowed jurisdiction.
 
-### Security Invariants & Code Standards
+### Security Invariants, Testing & Static Analysis
 
-- **Supply Cap Invariant:** `totalSupply() <= MAX_SUPPLY` is enforced unconditionally in `_update()` with overflow-safe arithmetic (`value > MAX_SUPPLY - currentSupply`), verified via Foundry fuzz testing.
+See [`SECURITY.md`](SECURITY.md) for the full threat model, custody assumptions, and responsible disclosure policy.
+
+- **Supply Cap Invariant:** `totalSupply() <= MAX_SUPPLY` is enforced unconditionally in `_update()` with overflow-safe arithmetic (`value > MAX_SUPPLY - currentSupply`), verified via stateless fuzzing and stateful Foundry invariant tests (`test/invariants/RWASecurityToken.invariant.t.sol`).
 - **Unverified Recipient Exclusion Invariant:** No address lacking active, unexpired KYC, sufficient accreditation, and an allowed jurisdiction can **ever** receive tokens via `mint`, `transfer`, `transferFrom`, or `forcedTransfer`.
-- **Freeze Immutability Invariant:** A frozen account cannot mint, send, receive, or redeem tokens until explicitly unfrozen by `COMPLIANCE_ROLE` (or moved via logged `forcedTransfer` to a verified recipient).
-- **Zero-Warning Build & CEI:** Configured with `deny = "warnings"` on Solidity `0.8.28`, full NatSpec comments, custom errors, `ReentrancyGuard` on `RWATokenFactory.createOffering`, and strict Checks-Effects-Interactions ordering.
+- **Freeze Immutability Invariant:** A frozen account cannot mint, send, receive, redeem tokens, or claim yield distributions until explicitly unfrozen by `COMPLIANCE_ROLE` (or moved via logged `forcedTransfer` to a verified recipient).
+- **Anti-Double-Claim Yield Distribution:** `YieldDistributor.createDistribution()` atomically seals a `Checkpoints.Trace256` snapshot on `RWASecurityToken`, eliminating both O(N) push-loop gas DoS and post-record-date transfer double-claim exploits.
+- **Zero-Warning Build, Linter & Slither CI:** Configured with `deny = "warnings"` on Solidity `0.8.28`, full NatSpec comments, `forge lint`, stateful invariant testing, and automated **Slither** static analysis in GitHub Actions.
 
 ---
 

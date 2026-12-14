@@ -8,7 +8,7 @@ on:
 
 jobs:
   build-and-test:
-    name: Build, Format & Test
+    name: Build, Format, Lint & Test
     runs-on: ubuntu-latest
     steps:
       - name: Checkout repository
@@ -27,7 +27,35 @@ jobs:
       - name: Build contracts (zero warnings)
         run: forge build --sizes
 
-      - name: Run unit and fuzz tests
+      - name: Run Foundry static linter
+        run: forge lint
+
+      - name: Run unit, fuzz & stateful invariant tests
         env:
           FOUNDRY_PROFILE: ci
         run: forge test -vvv
+
+  slither:
+    name: Slither Static Analysis
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+        with:
+          submodules: recursive
+
+      - name: Install Foundry
+        uses: foundry-rs/foundry-toolchain@v1
+        with:
+          version: v1.10.1
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Install Slither
+        run: pip install --no-cache-dir slither-analyzer
+
+      - name: Run Slither analysis on src/
+        run: slither . --config-file slither.config.json --fail-medium
