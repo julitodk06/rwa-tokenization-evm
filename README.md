@@ -195,3 +195,17 @@ forge script script/DeployProtocol.s.sol:DeployProtocol \
   --rpc-url "$RPC_URL" \
   --broadcast
 ```
+
+---
+
+## 7. Live Testnet Deployment (Ethereum Sepolia — Verified Source Code)
+
+A complete end-to-end showcase deployed via [`script/DeployTestnetShowcase.s.sol`](script/DeployTestnetShowcase.s.sol) is live and **source-verified on Blockscout** (Ethereum Sepolia, Chain ID `11155111`), including live KYC onboarding, isolated token issuance (`1,000,000 TNR-A`), account freeze compliance logging, atomic Snapshot #1, a `10,000 tUSDC` rent distribution, and a `7,500 tUSDC` pro-rata investor claim:
+
+| Contract | Sepolia Address | Verified Explorer |
+| :--- | :--- | :--- |
+| **`IdentityRegistry`** | `0x397f033824130D6E714840570FA64b65fEAA9e14` | [Blockscout (Verified)](https://eth-sepolia.blockscout.com/address/0x397f033824130D6E714840570FA64b65fEAA9e14?tab=contract) · [Etherscan](https://sepolia.etherscan.io/address/0x397f033824130D6E714840570FA64b65fEAA9e14) |
+| **`RWATokenFactory`** | `0xaDac0dce8f0F100b62f8c91841Ca20AC48078F6B` | [Blockscout (Verified)](https://eth-sepolia.blockscout.com/address/0xaDac0dce8f0F100b62f8c91841Ca20AC48078F6B?tab=contract) · [Etherscan](https://sepolia.etherscan.io/address/0xaDac0dce8f0F100b62f8c91841Ca20AC48078F6B) |
+| **`RWASecurityToken` (`TNR-A`)** | `0xCfF40e5534fd912E34280b346180d37fce24B736` | [Blockscout (Verified)](https://eth-sepolia.blockscout.com/address/0xCfF40e5534fd912E34280b346180d37fce24B736?tab=contract) · [Etherscan](https://sepolia.etherscan.io/address/0xCfF40e5534fd912E34280b346180d37fce24B736) |
+| **`YieldDistributor`** | `0xB549EF6eB9e16873A727c61eC7F991a99eafdF28` | [Blockscout (Verified)](https://eth-sepolia.blockscout.com/address/0xB549EF6eB9e16873A727c61eC7F991a99eafdF28?tab=contract) · [Etherscan](https://sepolia.etherscan.io/address/0xB549EF6eB9e16873A727c61eC7F991a99eafdF28) |
+| **`TestnetUSDC` (`tUSDC`, 6 dec)** | `0x6BBfeEEBaF27C3AA763B0a5Ce93f8f7Ac8B06873` | [Blockscout](https://eth-sepolia.blockscout.com/address/0x6BBfeEEBaF27C3AA763B0a5Ce93f8f7Ac8B06873) · [Etherscan](https://sepolia.etherscan.io/address/0x6BBfeEEBaF27C3AA763B0a5Ce93f8f7Ac8B06873) |
